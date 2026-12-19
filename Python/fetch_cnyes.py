@@ -41,6 +41,7 @@ def fetch_yahoo_chart_quote(symbol, display_name, session):
                 
                 return {
                     "name": display_name,
+                    "source": "Yahoo Finance",
                     "price": round(price, 2),
                     "change": change,
                     "change_pct": change_pct,
@@ -52,11 +53,68 @@ def fetch_yahoo_chart_quote(symbol, display_name, session):
         print(f"  ❌ 抓取 {display_name} ({symbol}) 失敗: {e}")
     return None
 
+def fetch_taifex_night_quote():
+    """
+    第一優先：從台灣期交所 (TAIFEX) 官方公開 API 抓取最新「盤後交易 (夜盤)」台股期貨 (TXF) 收盤行情
+    """
+    url = "https://mis.taifex.com.tw/futures/api/getQuoteList"
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "Content-Type": "application/json;charset=UTF-8",
+        "Referer": "https://mis.taifex.com.tw/futures/AfterHoursSession/EquityIndices/Options/"
+    }
+    # MarketType="1" 代表盤後交易(夜盤)，SymbolType="F" 代表期貨
+    payload = {
+        "MarketType": "1",
+        "SymbolType": "F",
+        "KindID": "1",
+        "CID": "TXF",
+        "ExpireMonth": "",
+        "RowSize": "全部",
+        "PageNo": "",
+        "SortColumn": "",
+        "AscDesc": "A"
+    }
+    try:
+        res = requests.post(url, json=payload, headers=headers, timeout=10)
+        if res.status_code == 200:
+            data = res.json()
+            quote_list = data.get("RtData", {}).get("QuoteList", [])
+            # 過濾出真正的近月合約 (排除價差單 "/")
+            valid_contracts = [
+                q for q in quote_list
+                if q.get("SymbolID", "").startswith("TXF")
+                and "/" not in q.get("SymbolID", "")
+                and q.get("CLastPrice") not in (None, "", "-")
+            ]
+            if valid_contracts:
+                item = valid_contracts[0]
+                last_price = float(item["CLastPrice"])
+                ref_price = float(item["CRefPrice"]) if item.get("CRefPrice") not in (None, "", "-") else 0.0
+                diff = round(last_price - ref_price, 2) if ref_price else 0.0
+                diff_pct = round((diff / ref_price) * 100, 2) if ref_price else 0.0
+                raw_date = item.get("CDate", "")
+                raw_time = item.get("CTime", "")
+                real_time = (
+                    f"{raw_date[:4]}-{raw_date[4:6]}-{raw_date[6:8]} {raw_time[:2]}:{raw_time[2:4]}:{raw_time[4:6]}"
+                    if len(raw_date) == 8 and len(raw_time) >= 6
+                    else datetime.now(TW_TZ).strftime('%Y-%m-%d %H:%M:%S')
+                )
+                return {
+                    "name": f"台指期貨夜盤({item.get('DispCName', '近月')})",
+                    "source": "TAIFEX官方盤後",
+                    "price": round(last_price, 2),
+                    "change": diff,
+                    "change_pct": diff_pct,
+                    "time": real_time
+                }
+    except Exception as e:
+        print(f"  ⚠️ TAIFEX 官方夜盤 API 查詢異常: {e}")
+    return None
+
 def fetch_txf1_tradingview():
     """
-    第一優先：透過 TradingView 官方全球行情端點抓取台指期主力近月 (TAIFEX:TXF1!)
-    - 絕不被 GitHub Actions 封鎖
-    - 週末與非開盤時段永遠保留最新夜盤收盤 (精確命中 47405 點, -23 點, -0.05%)
+    第二備援：透過 TradingView 官方全球行情端點抓取台指期主力近月 (TAIFEX:TXF1!)
     """
     url = "https://scanner.tradingview.com/symbol?symbol=TAIFEX:TXF1!&fields=close,change,change_abs,open,high,low"
     headers = {
@@ -67,7 +125,6 @@ def fetch_txf1_tradingview():
         res = requests.get(url, headers=headers, timeout=8)
         if res.status_code == 200:
             data = res.json()
-            # 欄位解析: close(最新收盤), change_abs(漲跌點數), change(漲跌幅%)
             price = float(data.get("close") or 0)
             change = float(data.get("change_abs") or 0)
             change_pct = float(data.get("change") or 0)
@@ -75,10 +132,11 @@ def fetch_txf1_tradingview():
             if price > 30000:
                 return {
                     "name": "台指期貨(近月)",
+                    "source": "TradingView備援(可能含日盤)",
                     "price": round(price, 2),
                     "change": round(change, 2),
                     "change_pct": round(change_pct, 2),
-                    "time": datetime.now(TW_TZ).strftime('%Y-%m-%d %H:%M:%S')
+                    "time": f"{datetime.now(TW_TZ).strftime('%Y-%m-%d %H:%M:%S')} (抓取時間)"
                 }
     except Exception as e:
         print(f"  ⚠️ TradingView 行情查詢異常: {e}")
@@ -86,7 +144,7 @@ def fetch_txf1_tradingview():
 
 def fetch_cnyes_futures_quote():
     """
-    第二備援：鉅亨網市場報價 API
+    第三備援：鉅亨網市場報價 API
     """
     candidate_urls = [
         "https://invest.cnyes.com/api/v1/futures/realtime?symbol=TXF",
@@ -112,10 +170,11 @@ def fetch_cnyes_futures_quote():
                         change_pct = round((change / ref_price) * 100, 2)
                         return {
                             "name": "台指期貨(近月)",
+                            "source": "鉅亨網備援",
                             "price": round(price, 2),
                             "change": change,
                             "change_pct": change_pct,
-                            "time": datetime.now(TW_TZ).strftime('%Y-%m-%d %H:%M:%S')
+                            "time": f"{datetime.now(TW_TZ).strftime('%Y-%m-%d %H:%M:%S')} (抓取時間)"
                         }
                 elif isinstance(data, dict) and data:
                     price = float(data.get("lastPrice") or data.get("close") or 0)
@@ -124,10 +183,11 @@ def fetch_cnyes_futures_quote():
                     if price > 30000:
                         return {
                             "name": "台指期貨(近月)",
+                            "source": "鉅亨網備援",
                             "price": round(price, 2),
                             "change": round(change, 2),
                             "change_pct": round(change_pct, 2),
-                            "time": datetime.now(TW_TZ).strftime('%Y-%m-%d %H:%M:%S')
+                            "time": f"{datetime.now(TW_TZ).strftime('%Y-%m-%d %H:%M:%S')} (抓取時間)"
                         }
         except Exception:
             continue
@@ -155,16 +215,20 @@ def fetch_night_market_data(file_date_str):
         else:
             print(f"  ❌ 未能取得 {name} ({symbol})")
 
-    # 2. 抓取台指期夜盤 (TradingView TXF1! 優先，鉅亨備援)
-    print("  📡 正在連線台指期夜盤報價 (TradingView TXF1! / 鉅亨)...")
+    # 2. 抓取台指期夜盤 (TAIFEX 官方盤後優先 -> TradingView -> 鉅亨)
+    print("  📡 正在連線台指期夜盤報價 (TAIFEX 官方盤後優先)...")
     
-    tx_quote = fetch_txf1_tradingview()
+    tx_quote = fetch_taifex_night_quote()
     if not tx_quote:
+        print("  ℹ️ TAIFEX 未取得盤後資料，改用 TradingView 備援...")
+        tx_quote = fetch_txf1_tradingview()
+    if not tx_quote:
+        print("  ℹ️ TradingView 未取得資料，改用鉅亨網備援...")
         tx_quote = fetch_cnyes_futures_quote()
 
     if tx_quote:
         market_data["台指期貨(近月)"] = tx_quote
-        print(f"  ✅ 成功取得 台指期貨(近月): {tx_quote['price']} (漲跌: {tx_quote['change']} 點, {tx_quote['change_pct']}%)")
+        print(f"  ✅ [{tx_quote.get('source', '未知來源')}] {tx_quote['name']}: {tx_quote['price']} (漲跌: {tx_quote['change']} 點, {tx_quote['change_pct']}%, 時間: {tx_quote['time']})")
     else:
         print("  ❌ 未能取得 台指期貨(近月) 行情")
             
