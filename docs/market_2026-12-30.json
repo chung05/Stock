@@ -1,0 +1,42 @@
+{
+    "台積電ADR": {
+        "name": "台積電ADR",
+        "source": "Yahoo Finance",
+        "price": 341.38,
+        "change": -1.21,
+        "change_pct": -0.35,
+        "time": "2026-12-31 05:00:02"
+    },
+    "道瓊工業指數": {
+        "name": "道瓊工業指數",
+        "source": "Yahoo Finance",
+        "price": 49962.51,
+        "change": -493.43,
+        "change_pct": -0.98,
+        "time": "2026-12-31 05:32:20"
+    },
+    "那斯達克指數": {
+        "name": "那斯達克指數",
+        "source": "Yahoo Finance",
+        "price": 24729.82,
+        "change": -206.51,
+        "change_pct": -0.83,
+        "time": "2026-12-31 06:15:59"
+    },
+    "費城半導體指數": {
+        "name": "費城半導體指數",
+        "source": "Yahoo Finance",
+        "price": 9491.35,
+        "change": -143.45,
+        "change_pct": -1.49,
+        "time": "2026-12-31 06:15:59"
+    },
+    "台指期貨(近月)": {
+        "name": "台指期貨夜盤(臺指期017)",
+        "source": "TAIFEX官方盤後",
+        "price": 38470.0,
+        "change": -720.0,
+        "change_pct": -1.84,
+        "time": "2026-12-30 04:59:59"
+    }
+}
